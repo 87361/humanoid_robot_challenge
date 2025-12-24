@@ -1,0 +1,44 @@
+# =========================
+# Stage 1: Builder
+# =========================
+FROM ros:noetic-ros-core-focal AS builder
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+# 国内APT源
+RUN sed -i 's/archive.ubuntu.com/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list && \
+    sed -i 's/security.ubuntu.com/mirrors.tuna.tsinghua.edu.cn/g' /etc/apt/sources.list
+
+# 安装必要工具和ROS依赖
+RUN apt-get update && apt-get install -y \
+    curl wget gnupg2 lsb-release sudo ca-certificates build-essential bzip2 \
+    ros-noetic-cv-bridge \
+    ros-noetic-apriltag-ros \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# 安装 Miniforge
+ENV MINIFORGE_URL="https://mirrors.tuna.tsinghua.edu.cn/github-release/conda-forge/miniforge/LatestRelease/Miniforge3-Linux-x86_64.sh"
+RUN curl -L ${MINIFORGE_URL} -o /tmp/miniforge.sh \
+    && bash /tmp/miniforge.sh -b -p /opt/conda \
+    && rm /tmp/miniforge.sh
+
+ENV PATH="/opt/conda/bin:${PATH}"
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
+
+# 配置国内镜像并安装 mamba
+RUN conda config --add channels https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge/ \
+    && conda config --set show_channel_urls yes \
+    && conda install -y mamba -c conda-forge
+
+# 工作目录
+WORKDIR /root/kuavo_data_challenge
+
+# 复制依赖文件和项目代码。
+COPY . .
+# 激活 ROS 环境 (方便后续操作)
+RUN echo "source /opt/ros/noetic/setup.bash" >> /root/.bashrc
+
+# 默认命令
+CMD ["bash"]

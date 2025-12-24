@@ -1,0 +1,50 @@
+我的向日葵一直失败，Linux24版本，连不上，输入密码没问题，我的log文件:
+log文件：[3220]	2025-12-22 16:37:30.907	- Info  -	Version: 15.2.0.63064, PID: 3220
+[3220]	2025-12-22 16:37:30.909	* Error *	[Bind] rpc remove addr errcode 2
+[3220]	2025-12-22 16:37:32.103	- Info  -	[GetSunloginBetaApiConfig] get sunloginapi testconfig SLAPI_WEBSERVICE slapi.oray.net
+[3220]	2025-12-22 16:37:32.103	- Info  -	[GetSunloginBetaApiConfig] get sunloginapi testconfig CLIENT2_SLAPI_WEBSERVICE client-api-v2.oray.com
+[3220]	2025-12-22 16:37:32.103	- Info  -	[GetSunloginBetaApiConfig] get sunloginapi testconfig SUNLOGIN_STD_API_WEBSERVICE api-std.sunlogin.oray.com
+[3737]	2025-12-22 16:37:32.441	- Info  -	[OnConnect] [shell] OnConnect
+[3737]	2025-12-22 16:37:32.541	- Info  -	[OnReceive] [shell] status_changed:0
+[3220]	2025-12-22 16:37:32.938	- Info  -	[CreateWebbrowser] init web use cef!
+[3220]	2025-12-22 16:37:32.951	- Info  -	[CreateWebbrowser] init web use cef!
+[3277]	2025-12-22 16:37:32.989	- Info  -	[CSockConnector] attempt to connect server slapi.oray.net:443(47.98.232.26:443)
+[3220]	2025-12-22 16:37:33.239	- Info  -	[CreateWebbrowser] init web use cef!
+[4057]	2025-12-22 16:37:33.304	- Info  -	[DoLogin]
+[3277]	2025-12-22 16:37:33.409	- Info  -	[FireOnLogin] [REMOTEMANAGER] login account result with true
+[3220]	2025-12-22 16:37:33.424	- Info  -	[OnUserMessage] [MainDialog] first login for account down
+[3220]	2025-12-22 16:37:33.426	- Info  -	PostApiInterface post api type = 6
+[3220]	2025-12-22 16:37:33.427	- Info  -	PostApiInterface post api type = 5
+[3277]	2025-12-22 16:37:33.429	- Info  -	[CSockConnector] attempt to connect server api-std.sunlogin.oray.com:443(47.96.156.45:443)
+[3277]	2025-12-22 16:37:33.442	- Info  -	[CSockConnector] attempt to connect server sl-tk.oray.com:443(120.26.107.6:443)
+[3277]	2025-12-22 16:37:33.456	- Info  -	[CSockConnector] attempt to connect server user-api-v2.oray.com:443(120.26.48.52:443)
+[3277]	2025-12-22 16:37:33.562	- Info  -	[CSockConnector] attempt to connect server client-api-v2.oray.com:443([2408:4005:312:e507:ef00:f7b:ff11:1721]:443)
+[3277]	2025-12-22 16:37:33.570	- Info  -	[upload_first_datas] [MainDialog] upload data success!
+[4095]	2025-12-22 16:37:33.582	- Info  -	[OnMessage] [LongConnect] WSS_GET_SERVER
+[3220]	2025-12-22 16:37:33.659	- Info  -	config path: /etc/orayconfig.conf
+[3277]	2025-12-22 16:37:33.766	- Info  -	[CSockConnector] attempt to connect server upload-cdn.orayimg.com:443([2408:8720:806:300:70::76]:443)
+[4097]	2025-12-22 16:37:33.861	- Info  -	[doconnect]
+[4097]	2025-12-22 16:37:33.882	- Info  -	[CSockConnector] attempt to connect server ws-std06.sunlogin.oray.com:443(47.98.46.182:443)
+[4097]	2025-12-22 16:37:33.882	- Info  -	[doconnect] connecting server ws-std06.sunlogin.oray.com:443 success.
+[3277]	2025-12-22 16:37:33.907	- Info  -	[CSockConnector] attempt to connect server api-std.sunlogin.oray.com:443(47.96.156.45:443)
+[3277]	2025-12-22 16:37:33.907	- Info  -	[connect_websocket] [ScanLogin] connecting TCP server api-std.sunlogin.oray.com:443 success.
+[4097]	2025-12-22 16:37:34.043	- Info  -	[websocket:47.98.46.182:443] connected
+[4097]	2025-12-22 16:37:34.054	- Info  -	[OnWebsocketMessage][websocket_listener] broker/Session: session_id:167780421.8380040,ttl:60030
+[4097]	2025-12-22 16:37:34.054	- Info  -	[set_ping_interval] ping_interval:54027
+[4057]	2025-12-22 16:37:34.566	- Info  -	[CSockConnector] attempt to connect server cdn.orayimg.com:443([2408:862e:ff:fe03:3::c]:443)
+[4057]	2025-12-22 16:37:34.847	- Info  -	[CSockConnector] attempt to connect server cdn.orayimg.com:443([2408:862e:ff:fe03:3::d]:443)
+[4057]	2025-12-22 16:37:35.132	- Info  -	[CSockConnector] attempt to connect server cdn.orayimg.com:443([2408:8730:600:5:103::7fa]:443)
+[4057]	2025-12-22 16:37:35.450	- Info  -	[CSockConnector] attempt to connect server cdn.orayimg.com:443([2408:862e:ff:fe03:3::d]:443)
+[4057]	2025-12-22 16:37:35.746	- Info  -	[CSockConnector] attempt to connect server cdn.orayimg.com:443([2408:862e:ff:fe03:3::c]:443)
+[4095]	2025-12-22 16:37:38.994	- Info  -	[OnMessage] [LongConnect] WSS_CONNECTED
+[3220]	2025-12-22 16:37:38.995	- Info  -	[MAIN_DLG] [RED_YELLOW] LONG_CONNECTED
+[3277]	2025-12-22 16:38:10.974	+Warning+	[passive:keepalive:] 120.26.107.6:443 disconnect by keepalive timeout(77674>=40270+30000)
+[3277]	2025-12-22 16:38:10.975	+Warning+	[oray][erroCode] errorcode=ORAY_ERROR_PHSTREAM_KEEPALIVE_TIMEOUT(57351), product=0, type=3, inner code=7 [Done:178]
+[3277]	2025-12-22 16:38:11.302	+Warning+	[passive:keepalive:] [2408:8720:806:300:70::76]:443 disconnect by keepalive timeout(78002>=40565+30000)
+[3277]	2025-12-22 16:38:11.302	+Warning+	[oray][erroCode] errorcode=ORAY_ERROR_PHSTREAM_KEEPALIVE_TIMEOUT(57351), product=0, type=3, inner code=7 [Done:178]
+[4057]	2025-12-22 16:38:32.958	- Info  -	[get_last_version_thread] [main_dlg] get_last_version_thread time: 10800000
+[3737]	2025-12-22 16:38:59.267	- Info  -	[OnReceive] [shell] status_changed:2
+[3737]	2025-12-22 16:38:59.785	- Info  -	[OnReceive] [shell] status_changed:1
+[3277]	2025-12-22 16:38:59.810	- Info  -	[CSockConnector] attempt to connect server api-std.sunlogin.oray.com:443(120.27.239.1:443)
+[3277]	2025-12-22 16:38:59.814	- Info  -	[CSockConnector] attempt to connect server slapi.oray.net:443(118.31.165.224:443)
+[3737]	2025-12-22 16:39:00.067	- Info  -	[OnReceive] [shell] status_changed:1

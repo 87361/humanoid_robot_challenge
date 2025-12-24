@@ -1,0 +1,174 @@
+hydra: # Hydra 配置文件保存目录，仅供参数检查使用
+  run:
+    dir: ./outputs/train_hydra_save/singlerun/${now:%Y%m%d_%H%M%S}  # 单次运行目录
+  sweep:
+    dir: ./outputs/train_hydra_save/multirun/${now:%Y%m%d_%H%M%S}  # sweep并行时的根目录
+    subdir: ${hydra:job.override_dirname}
+
+
+task: "task1_200"  # 自定义任务名称，如果不使用本地数据想使用huggingface官方数据，请指定，例如pusht，aloha_sim_insertion_human等
+method: "smolVLA_200"  # 自定义方法名称
+timestamp: ${now:%Y%m%d_%H%M%S}  # 自动获取的运行时时间戳
+# 训练时模型参数的保存目录在outputs/train/<task>/<method>/<timestamp>中
+repoid: "lerobot/${task}"  # lerobot新版本需指定这个，仅供参考，设置了即可
+root: "./trans_task1_200/lerobot_data/lerobot"  # 你的本地转换好的lerobot数据的目录
+# root: null  # 如果不使用本地数据想使用huggingface官方数据，请在task中指定，例如pusht，aloha_sim_insertion_human，此处就设置为null空
+# 将去云端调用下载数据集
+
+# 训练相关配置
+training:
+    output_directory: "outputs/train/${task}/${method}"  # 模型参数保存路径，默认这个结构，不要改动
+    seed: 2025  # 数据增广、训练模型的随机种子，便于复现
+    max_epoch: 1000  # 最大训练轮次，用于控制学习率调整器，与下述max_training_step相关
+
+    save_freq_epoch: 5  # 模型参数保存频率，每5个epoch保存一次
+    log_freq: 1  # 进度条刷新频率，每1个迭代step
+    device: "cuda" # 训练设备，目前只支持单卡，多卡请使用CUDA_VISIBLE_DEVICES=6指定环境变量后使用，cuda:6这种类似的可能会出错
+    accumulation_steps: 1  # 梯度累积步数，自定义
+    ema_power: 0.75  # 如果使用ema移动指数平均方法可使用这个参数，目前测试使用ema会掉性能，所以代码中不再支持
+
+    batch_size: 32  # 批次大小，官方示例用64，建议从小开始逐步增加（根据GPU显存调整）
+    num_workers: 8  # dataloader的num_workers
+    drop_last: False  # 是否丢弃最后一个不完整的batch
+    
+    # ⚠️ 任务描述覆盖（可选，仅SmolVLA需要）
+    # 如果数据转换时的任务描述不准确，可以在这里覆盖
+    # 留空或注释掉则使用数据集元数据中的原始描述
+    override_task_description: "Move all three objects to the target area. Keep all objects face-up with their direction aligned."  # 示例: "Pick up the red cube and place it in the blue box"
+
+    # 最大训练步数，用于控制学习率调整器，如果指定了 `max_training_step`，则它将优先生效，否则，该值将根据上述的 `max_epoch` 自动确定。
+    # `max_epoch` 和 `max_training_step` 不会同时生效。
+    max_training_step: 2000000  # smolvla建议使用steps进行训练，默认20000步
+
+    # resume training，断点续训
+    resume: True
+    resume_timestamp: "run_20251222_125114"  # 若开启，将从outputs/train/<task>/<method>/<resume_timestamp>中加载最后一个epoch参数续训
+
+    scheduler_name: cosine  # 学习率调整器名称，仅在policy config中不包含该调度器时生效，否则会使用policy自带的调整器，相关参数也会在下方policy里
+    scheduler_warmup_steps: 1000  # 学习率预热warm up步数.
+
+    # 数据增广相关的配置
+    # 注意：smolvla模型自带图像处理，这里的augmentation主要针对训练数据增广
+    RGB_Augmenter:
+      enable: True
+      max_num_transforms: 1
+      random_order: True
+      tfs:
+        notransform:
+          weight: 2.0  # 占比权重
+          type: "Identity"
+          kwargs: {}
+        brightness:
+          weight: 1.0
+          type: "ColorJitter"
+          kwargs: {"brightness": [0.5, 1.5]}
+        contrast:
+          weight: 1.0
+          type: "ColorJitter"
+          kwargs: {"contrast": [0.5, 1.5]}
+        saturation:
+          weight: 1.0
+          type: "ColorJitter"
+          kwargs: {"saturation": [0.5, 1.5]}
+        hue:
+          weight: 1.0
+          type: "ColorJitter"
+          kwargs: {"hue": [-0.05, 0.05]}
+        sharpness:
+          weight: 1.0
+          type: "SharpnessJitter"
+          kwargs: {"sharpness": [0.5, 1.5]}
+
+policy_name: smolvla  # 策略类型，支持diffusion、act、smolvla
+
+# SmolVLA策略相关配置
+policy:
+    _target_: lerobot.policies.smolvla.configuration_smolvla.SmolVLAConfig  # 用于实例化
+    
+    # Input / output structure
+    n_obs_steps: 1  # 观测步数
+    chunk_size: 50  # 动作块大小（预测序列长度）
+    n_action_steps: 50  # 动作步数
+    
+    # Normalization
+    normalization_mapping:
+      RGB:
+        _target_: lerobot.configs.types.NormalizationMode
+        value: IDENTITY  # SmolVLA自带图像归一化
+      STATE:
+        _target_: lerobot.configs.types.NormalizationMode
+        value: MEAN_STD
+      ACTION:
+        _target_: lerobot.configs.types.NormalizationMode
+        value: MEAN_STD
+    
+    # State and action dimensions
+    max_state_dim: 32  # 最大状态维度，较短的状态向量会被填充
+    max_action_dim: 32  # 最大动作维度，较短的动作向量会被填充
+    
+    # Image preprocessing（图像预处理，在SmolVLA模型内部自动处理）
+    # 将图像保持纵横比resize到指定大小，不足部分padding填充
+    # 这个参数会自动传递给SmolVLA，训练框架无需额外处理
+    # 详细说明见：SMOLVLA_图像处理说明.md
+    resize_imgs_with_padding: [512, 512]  # 默认512x512，推荐保持不变
+    
+    # Empty cameras (for multi-camera setup)
+    empty_cameras: 0  # 空相机数量，用于多相机设置时补齐
+    
+    # Aloha specific settings (如果不使用Aloha机器人，保持默认即可)
+    adapt_to_pi_aloha: False  # 是否转换到pi内部运行时使用的Aloha空间
+    use_delta_joint_actions_aloha: False  # 是否使用关节角度的delta值
+    
+    # Tokenizer
+    tokenizer_max_length: 48  # tokenizer最大长度
+    
+    # Decoding
+    num_steps: 10  # 解码步数
+    
+    # Attention utils
+    use_cache: True  # 是否使用缓存加速推理
+    
+    # Finetuning settings（微调设置）
+    freeze_vision_encoder: True  # 冻结视觉编码器，建议True以节省显存
+    train_expert_only: True  # 只训练expert层，建议True以提高训练效率
+    train_state_proj: True  # 训练状态投影层
+    
+    # VLM backbone
+    vlm_model_name:   "./third_party/SmolVLM2-500M-Video-Instruct"  #"HuggingFaceTB/SmolVLM2-500M-Video-Instruct"  # VLM骨干网络
+    load_vlm_weights: False  # 从头训练expert时设置为True，从预训练SmolVLA微调时设置为False
+    
+    # Image special tokens
+    add_image_special_tokens: False  # 是否在图像特征周围使用特殊token
+    
+    # Attention mode
+    attention_mode: "cross_attn"  # 注意力模式
+    
+    # Prefix length
+    prefix_length: -1  # 前缀长度
+    
+    # Language padding
+    pad_language_to: "longest"  # 语言序列padding方式：longest或max_length
+    
+    # Expert architecture
+    num_expert_layers: -1  # expert层数，<=0时与VLM层数相同，>0时expert层数较少
+    num_vlm_layers: 16  # VLM使用的层数（前num_vlm_layers层）
+    self_attn_every_n_layers: 2  # 每n层插入一个自注意力层
+    expert_width_multiplier: 0.75  # expert隐藏层大小（相对于VLM）
+    
+    # Positional encoding
+    min_period: 0.004  # sine-cosine位置编码的最小周期
+    max_period: 4.0  # sine-cosine位置编码的最大周期
+    
+    use_amp: True  # 是否使用混合精度训练，建议开启以节省显存
+    
+    # Training preset（训练预设参数）
+    optimizer_lr: 1e-4  # 学习率
+    optimizer_betas: [0.9, 0.95]  # Adam优化器的beta参数
+    optimizer_eps: 1e-8  # Adam优化器的epsilon
+    optimizer_weight_decay: 1e-10  # 权重衰减
+    optimizer_grad_clip_norm: 10  # 梯度裁剪范数
+    
+    # Scheduler（学习率调度器）
+    scheduler_warmup_steps: 1000  # warm up步数
+    scheduler_decay_steps: 30000  # 衰减步数
+    scheduler_decay_lr: 2.5e-6  # 衰减后的学习率
