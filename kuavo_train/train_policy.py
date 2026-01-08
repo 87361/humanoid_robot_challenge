@@ -43,6 +43,44 @@ from functools import partial
 from contextlib import nullcontext
 
 
+def parse_split_range(split_str: str) -> list[int] | None:
+    """
+    解析splits字符串，例如 "0:480" -> [0, 1, 2, ..., 479]
+    
+    Args:
+        split_str: 格式为 "start:end" 的字符串
+        
+    Returns:
+        episode索引列表，如果split_str无效则返回None
+    """
+    if not split_str or split_str == "0:0":
+        return None
+    try:
+        start, end = map(int, split_str.split(':'))
+        if start >= end:
+            return None
+        return list(range(start, end))
+    except (ValueError, AttributeError):
+        return None
+
+
+def get_episodes_from_split(dataset_metadata, split_name: str = "train") -> list[int] | None:
+    """
+    从数据集元数据中获取指定split的episode列表
+    
+    Args:
+        dataset_metadata: LeRobotDatasetMetadata对象
+        split_name: split名称，如 "train" 或 "val"
+        
+    Returns:
+        episode索引列表，如果split不存在则返回None
+    """
+    splits = dataset_metadata.info.get("splits", {})
+    if split_name not in splits:
+        return None
+    return parse_split_range(splits[split_name])
+
+
 def build_augmenter(cfg):
     """Since operations such as cropping and resizing in LeRobot are implemented at the model level
     rather than at the data level, we provide only RGB image augmentations on the data side here,
@@ -324,18 +362,58 @@ def main(cfg: DictConfig):
     # 检查是否需要覆盖任务描述（主要用于SmolVLA）
     override_task_desc = OmegaConf.select(cfg, "training.override_task_description", default=None)
 
-    dataset = CustomLeRobotDataset(
+    # 获取训练集和验证集的episode列表
+    train_episodes = get_episodes_from_split(dataset_metadata, "train")
+    val_episodes = get_episodes_from_split(dataset_metadata, "val")
+
+    # 如果没有找到train split，使用所有episodes作为训练集
+    if train_episodes is None:
+        print("⚠️  未找到训练集split，使用所有episodes作为训练集")
+        train_episodes = None  # None表示使用所有episodes
+
+    # 创建训练集
+    train_dataset = CustomLeRobotDataset(
         cfg.repoid,
         delta_timestamps=delta_timestamps,
         root=cfg.root,
+        episodes=train_episodes,  # 指定训练集episodes
         image_transforms=image_transforms,
         override_task_description=override_task_desc,  # 传递任务描述覆盖
     )
 
+    # 创建验证集（如果存在）
+    val_dataset = None
+    val_dataloader = None
+    if val_episodes:
+        print(f"✅ 找到验证集split: {len(val_episodes)} episodes")
+        val_dataset = CustomLeRobotDataset(
+            cfg.repoid,
+            delta_timestamps=delta_timestamps,
+            root=cfg.root,
+            episodes=val_episodes,  # 指定验证集episodes
+            image_transforms=None,  # 验证集不使用数据增强
+            override_task_description=override_task_desc,
+        )
+        val_dataloader = DataLoader(
+            val_dataset,
+            num_workers=cfg.training.num_workers,
+            batch_size=cfg.training.batch_size,
+            shuffle=False,  # 验证集不打乱
+            pin_memory=(device.type != "cpu"),
+            drop_last=False,
+            prefetch_factor=1,
+        )
+    else:
+        print("ℹ️  未找到验证集split，将只进行训练（无验证步骤）")
+
+    # 获取验证频率（每N个epoch验证一次）
+    val_freq_epoch = OmegaConf.select(cfg, "training.val_freq_epoch", default=1)
+    use_val_for_best = OmegaConf.select(cfg, "training.use_val_for_best", default=True)
+
     # Training loop
     for epoch in range(start_epoch, cfg.training.max_epoch):
-        dataloader = DataLoader(
-            dataset,
+        train_dataloader = DataLoader(
+            train_dataset,  # 使用训练集
             num_workers=cfg.training.num_workers,
             batch_size=cfg.training.batch_size,
             shuffle=True,
@@ -344,9 +422,10 @@ def main(cfg: DictConfig):
             prefetch_factor=1,
         )
 
-        epoch_bar = tqdm(dataloader, desc=f"Epoch {epoch+1}/{cfg.training.max_epoch}")
+        epoch_bar = tqdm(train_dataloader, desc=f"Epoch {epoch+1}/{cfg.training.max_epoch}")
 
         total_loss = 0.0
+        num_batches = 0
         for batch in epoch_bar:
             batch = {k: (v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v) for k, v in batch.items()}
 
@@ -379,12 +458,55 @@ def main(cfg: DictConfig):
 
             steps += 1
             total_loss += scaled_loss.item()
+            num_batches += 1
 
-        # Update best loss
-        if total_loss < best_loss:
-            best_loss = total_loss
-            # Save best model
-            policy.save_pretrained(output_directory / "best")
+        # 计算平均训练loss
+        avg_train_loss = total_loss / num_batches if num_batches > 0 else 0.0
+        writer.add_scalar("train/epoch_loss", avg_train_loss, epoch)
+
+        # 验证步骤
+        if val_dataset is not None and (epoch + 1) % val_freq_epoch == 0:
+            policy.eval()
+            val_loss = 0.0
+            val_steps = 0
+            with torch.no_grad():
+                val_bar = tqdm(val_dataloader, desc="Validation")
+                for val_batch in val_bar:
+                    val_batch = {k: (v.to(device, non_blocking=True) if isinstance(v, torch.Tensor) else v) 
+                                for k, v in val_batch.items()}
+                    
+                    with make_autocast(amp_enabled):
+                        loss, _ = policy.forward(val_batch)
+                    
+                    val_loss += loss.item()
+                    val_steps += 1
+                    val_bar.set_postfix(val_loss=f"{loss.item():.4f}")
+            
+            avg_val_loss = val_loss / val_steps if val_steps > 0 else 0.0
+            writer.add_scalar("val/loss", avg_val_loss, epoch)
+            print(f"Epoch {epoch+1} - Train Loss: {avg_train_loss:.4f}, Val Loss: {avg_val_loss:.4f}")
+            
+            # 根据验证集loss保存最佳模型
+            if use_val_for_best:
+                if avg_val_loss < best_loss:
+                    best_loss = avg_val_loss
+                    policy.save_pretrained(output_directory / "best")
+                    print(f"✅ 保存最佳模型 (Val Loss: {avg_val_loss:.4f})")
+            else:
+                # 使用训练集loss保存最佳模型（向后兼容）
+                if avg_train_loss < best_loss:
+                    best_loss = avg_train_loss
+                    policy.save_pretrained(output_directory / "best")
+                    print(f"✅ 保存最佳模型 (Train Loss: {avg_train_loss:.4f})")
+            
+            policy.train()  # 切换回训练模式
+        else:
+            # 没有验证集时，使用训练集loss保存最佳模型
+            if not use_val_for_best or val_dataset is None:
+                if avg_train_loss < best_loss:
+                    best_loss = avg_train_loss
+                    policy.save_pretrained(output_directory / "best")
+                    print(f"✅ 保存最佳模型 (Train Loss: {avg_train_loss:.4f})")
 
         # Save checkpoint every N epochs
         if (epoch + 1) % cfg.training.save_freq_epoch == 0:

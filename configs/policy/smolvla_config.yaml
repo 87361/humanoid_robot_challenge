@@ -47,6 +47,10 @@ training:
     scheduler_name: cosine  # 学习率调整器名称，仅在policy config中不包含该调度器时生效，否则会使用policy自带的调整器，相关参数也会在下方policy里
     scheduler_warmup_steps: 1000  # 学习率预热warm up步数.
 
+    # 验证相关配置
+    val_freq_epoch: 1  # 每N个epoch进行一次验证（默认：1，即每个epoch都验证）
+    use_val_for_best: True  # 是否使用验证集loss来选择最佳模型（True：使用验证集loss，False：使用训练集loss）
+
     # 数据增广相关的配置
     # 注意：smolvla模型自带图像处理，这里的augmentation主要针对训练数据增广
     RGB_Augmenter:
