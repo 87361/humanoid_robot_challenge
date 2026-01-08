@@ -9,7 +9,7 @@ hydra:  # Hydra 配置文件保存目录，仅供参数检查使用
 # env config，仿真器运行配置文件
 real: false # 是否使用真实机器人，仿真环境为false
 
-only_arm: true  # 默认true, 是否只使用手臂数据, 目前的模仿学习只用于手臂数据，选择true会自动屏蔽足关节数据
+only_arm: true  # 默认true, 是否只使用手臂数据, !!!!!!!!!task4请设置为false,task4请设置为false,task4请设置为false!!!!!!!!!
 eef_type: rq2f85  # 末端执行器类型: 仿真选择：rq2f85, 真机可选：leju_claw, qiangnao
 control_mode: joint # or eef（暂未支持）
 which_arm: both  # 需要哪一只手臂的数据，可选: left, right, both，注意这会同时选择对应手臂的相机，已默认包含头部相机
@@ -25,7 +25,7 @@ head_init: [0,0.209]  # 机器人头部初始位置，仿真请默认使用这�
 #                 "right":['head_cam_h','depth_h','wrist_cam_r','depth_r'],
 #                 "both":['head_cam_h','depth_h','wrist_cam_l','depth_l','wrist_cam_r','depth_r']
 #                 }][int(self.use_depth)][self.which_arm]
-input_images: ["head_cam_h",'depth_h','wrist_cam_l','depth_l','wrist_cam_r','depth_r']
+input_images: ["head_cam_h",'depth_h','wrist_cam_l','depth_l','wrist_cam_r','depth_r'] # 目前本分支只有diffusion policy支持了深度，ACT policy暂不支持深度图像，但在dev分支中已经支持
 depth_range: [0, 1000]  # 深度图的裁剪范围，单位：毫米，没有深度图时不起作用
 image_size: [480, 640] # 图像大小（高，宽），default=(480, 640)
 ros_rate: 10  # 推理频率，单位Hz
@@ -54,6 +54,9 @@ arm_max: [180,180,180,180,180,180,180,180,180,180,180,180,180,180]
 eef_min: [0] # 末端执行器最小角度
 eef_max: [1] # 末端执行器最大角度
 
+base_min: [-2.0, -2.0, -3.14, 0]
+base_max: [2.0, 2.0, 3.14, 1]
+
 is_binary: false # 是否使用二值化夹爪，灵巧手，default=false
 
 
@@ -61,16 +64,18 @@ is_binary: false # 是否使用二值化夹爪，灵巧手，default=false
 # inference config，模型推理配置的修改
 go_bag_path: /your_bag_path  # 推理时需要提供bag包的完整路径，如：到达预抓取姿态等，可直接拷贝一个训练用rosbag控制。仿真器中可不用
 
-policy_type: "diffusion"  # 策略名字，支持diffusion，act等
+policy_type: "smolvla"  # 策略名字，支持diffusion，act等
 use_delta: false # 是否使用增量动作，default=false（暂未支持）
 eval_episodes: 100  # 测试回合数，仿真默认为100，用于打分
 seed: 42  # 随机种子，仿真中可用于固定各物体初始状态，便于复现
 start_seed: 42  # 回合开始时的随机种子，仿真中可用于固定各物体初始状态，便于复现  
 device: "cuda"  # or "cpu"
-task: "your_task"
-method: "your_method"
-timestamp: "your_timestamp"
-epoch: 10  # 使用训练保存的哪一个epoch。注意：代码将在outputs/<task>/<method>/run_<timestamp>/epoch10中load policy的模型参数
-max_episode_steps: 500  # 最大回合步数，超过自动结束，根据任务所需时长调整
+task: "task3"
+method: "smol_200"
+timestamp: "run_20251224_185238"
+epoch: best  # 使用训练保存的哪一个epoch。注意：代码将在outputs/<task>/<method>/run_<timestamp>/epoch10中load policy的模型参数
+max_episode_steps: 270  # 最大回合步数，超过自动结束，根据任务所需时长调整，task4设置为800一般足够，请根据调试中可满足任务结束的时间调整
 env_name: Kuavo-Sim  # kuavo仿真器环境名称
 
+
+task_description: "Move all three objects to the target area. Keep all objects face-up with their face direction aligned."  # SmolVLA策略需要的任务描述

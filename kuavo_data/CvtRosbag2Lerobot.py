@@ -272,8 +272,13 @@ def populate_dataset(
         from termcolor import colored
         print(colored(f"Processing {ep_path}", "yellow", attrs=["bold"]))
         # 默认读取所有的数据如果话题不存在相应的数值应该是一个空的数据
+        print(f"🔍 [DEBUG] About to read data from this path: {ep_path}")  # <-- 添加这一行
+        print(f"🔍 [DEBUG] Does this path exist? {Path(ep_path).exists()}") # <-- 添加这一行
+        print(f"🔍 [DEBUG] Is this a file? {Path(ep_path).is_file()}")     # <-- 添加这一行
+	    
         try:
             imgs_per_cam, state, action, velocity, effort ,claw_state, claw_action,qiangnao_state,qiangnao_action, rq2f85_state, rq2f85_action = load_raw_episode_data(ep_path)
+            print(f"✅ [DEBUG] Successfully loaded data for {ep_path}") # <-- 添加这一行
         except Exception as e:
             print(f"❌ Error processing {ep_path}: {e}")
             failed_bags.append(str(ep_path))
@@ -482,6 +487,7 @@ def port_kuavo_rosbag(
 
     bag_reader = kuavo.KuavoRosbagReader()
     bag_files = bag_reader.list_bag_files(raw_dir)
+    print(f"🔍 [DEBUG] Found bag files to process: {bag_files}")
     
     if isinstance(n, int) and n > 0:
         num_available_bags = len(bag_files)

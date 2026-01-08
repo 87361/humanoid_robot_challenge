@@ -212,3 +212,4 @@ log/
 .vscode/
 .claude/
 third_party/
+rosbag/

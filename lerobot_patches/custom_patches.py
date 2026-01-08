@@ -248,5 +248,160 @@ lerobot_policies_normalize.create_stats_buffers = create_stats_buffers
 sys.modules["lerobot.policies.normalize"] = lerobot_policies_normalize
 
 
+# 🔧 Fix for SmolVLA local path support
+# When vlm_model_name is a local path (e.g., "./third_party/SmolVLM2-500M-Video-Instruct"),
+# AutoProcessor.from_pretrained() fails because it expects a HuggingFace repo id format.
+# This patch converts relative paths to absolute paths before loading.
+try:
+    from pathlib import Path
+    import os
+    
+    def normalize_model_path(model_id: str) -> str:
+        """
+        Normalize model path: convert relative paths to absolute paths.
+        HuggingFace repo IDs (format: 'namespace/repo_name') are left unchanged.
+        
+        Note: For local paths, we need to ensure they exist and are absolute paths.
+        If the path doesn't exist, we should use HuggingFace repo ID instead.
+        """
+        if not model_id:
+            return model_id
+        
+        # Skip if it's a URL
+        if model_id.startswith(("http://", "https://")):
+            return model_id
+        
+        # Check if it looks like a local path (starts with ./, ../, or /)
+        is_local_path = str(model_id).startswith(("./", "../")) or os.path.isabs(model_id)
+        
+        if is_local_path:
+            model_path = Path(model_id)
+            abs_path = str(model_path.resolve())
+            
+            # Check if the path exists and is valid
+            if model_path.exists():
+                # Check if it's a valid model directory (contains config.json or processor_config.json)
+                if model_path.is_dir():
+                    # Check if it contains model files
+                    has_config = (model_path / "config.json").exists() or (model_path / "processor_config.json").exists()
+                    if has_config:
+                        print(f"🔧 SmolVLA: Using local model directory: {abs_path}")
+                        return abs_path
+                    else:
+                        print(f"⚠️  SmolVLA: Local path exists but is not a valid model directory: {abs_path}")
+                        print(f"    Missing config.json or processor_config.json")
+                        print(f"    Falling back to HuggingFace repo ID for auto-download")
+                        # Return a HuggingFace repo ID if we can infer it, otherwise return original
+                        return "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
+                elif model_path.is_file():
+                    # It's a file, check if it's empty or invalid
+                    if model_path.stat().st_size == 0:
+                        print(f"⚠️  SmolVLA: Local path is an empty file: {abs_path}")
+                        print(f"    Falling back to HuggingFace repo ID for auto-download")
+                        return "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
+                    else:
+                        # It's a file but not empty, might be a model file
+                        print(f"🔧 SmolVLA: Using local model file: {abs_path}")
+                        return abs_path
+                else:
+                    # Path exists but is neither file nor directory (shouldn't happen)
+                    print(f"⚠️  SmolVLA: Local path exists but is invalid: {abs_path}")
+                    print(f"    Falling back to HuggingFace repo ID for auto-download")
+                    return "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
+            else:
+                # Path doesn't exist, warn and fall back to HuggingFace repo ID
+                print(f"⚠️  SmolVLA: Local path does not exist: {abs_path}")
+                print(f"    Falling back to HuggingFace repo ID for auto-download")
+                return "HuggingFaceTB/SmolVLM2-500M-Video-Instruct"
+        
+        # Check if it's a local path that exists (even if not starting with ./ or /)
+        model_path = Path(model_id)
+        if model_path.exists():
+            abs_path = str(model_path.resolve())
+            print(f"🔧 SmolVLA: Using local model path: {abs_path}")
+            return abs_path
+        
+        # Otherwise, assume it's a HuggingFace repo ID
+        return model_id
+    
+    # Patch SmolVLMWithExpertModel
+    lerobot_smolvlm_with_expert = importlib.import_module("lerobot.policies.smolvla.smolvlm_with_expert")
+    original_smolvlm_init = lerobot_smolvlm_with_expert.SmolVLMWithExpertModel.__init__
+    
+    def patched_smolvlm_init(self, model_id: str = "HuggingFaceTB/SmolVLM2-500M-Video-Instruct", **kwargs):
+        # Normalize model_id path
+        model_id = normalize_model_path(model_id)
+        
+        # Call original init with fixed model_id
+        return original_smolvlm_init(self, model_id=model_id, **kwargs)
+    
+    lerobot_smolvlm_with_expert.SmolVLMWithExpertModel.__init__ = patched_smolvlm_init
+    sys.modules["lerobot.policies.smolvla.smolvlm_with_expert"] = lerobot_smolvlm_with_expert
+    
+    # Patch AutoProcessor.from_pretrained to handle local paths correctly
+    try:
+        from transformers import AutoProcessor
+        original_processor_from_pretrained = AutoProcessor.from_pretrained
+        
+        @classmethod
+        def patched_processor_from_pretrained(cls, pretrained_model_name_or_path, *args, **kwargs):
+            # Check if it's a local path
+            if isinstance(pretrained_model_name_or_path, str):
+                model_path = Path(pretrained_model_name_or_path)
+                # Check if it's an absolute path that exists (file or directory)
+                if model_path.is_absolute() and model_path.exists():
+                    # It's a local path, use it directly
+                    # transformers should handle this, but we need to bypass repo_id validation
+                    # by ensuring local_files_only is set
+                    kwargs['local_files_only'] = True
+                    try:
+                        return original_processor_from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
+                    except Exception as e:
+                        # If local loading fails with local_files_only, try without it
+                        print(f"⚠️  Local loading with local_files_only failed: {e}")
+                        print(f"    Trying without local_files_only...")
+                        kwargs.pop('local_files_only', None)
+                        try:
+                            return original_processor_from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
+                        except Exception as e2:
+                            print(f"❌ Local loading failed completely: {e2}")
+                            raise
+            
+            # Otherwise, use original method
+            return original_processor_from_pretrained(pretrained_model_name_or_path, *args, **kwargs)
+        
+        # Replace the classmethod
+        AutoProcessor.from_pretrained = patched_processor_from_pretrained
+        print("✅ AutoProcessor.from_pretrained patched for local path support")
+    except ImportError:
+        # transformers not available, skip
+        pass
+    except Exception as e:
+        print(f"⚠️  Warning: Failed to patch AutoProcessor.from_pretrained: {e}")
+    
+    # Patch SmolVLAPolicy
+    lerobot_modeling_smolvla = importlib.import_module("lerobot.policies.smolvla.modeling_smolvla")
+    original_smolvla_init = lerobot_modeling_smolvla.SmolVLAPolicy.__init__
+    
+    def patched_smolvla_init(self, config=None, dataset_stats=None):
+        # Fix vlm_model_name if it's a local path
+        if config and hasattr(config, 'vlm_model_name') and config.vlm_model_name:
+            config.vlm_model_name = normalize_model_path(config.vlm_model_name)
+        
+        # Call original init
+        return original_smolvla_init(self, config=config, dataset_stats=dataset_stats)
+    
+    lerobot_modeling_smolvla.SmolVLAPolicy.__init__ = patched_smolvla_init
+    sys.modules["lerobot.policies.smolvla.modeling_smolvla"] = lerobot_modeling_smolvla
+    
+    print("✅ SmolVLA local path patch applied successfully")
+except ImportError:
+    # SmolVLA module not available, skip patch
+    pass
+except Exception as e:
+    print(f"⚠️  Warning: Failed to apply SmolVLA local path patch: {e}")
+    print("   This is not critical if you're not using SmolVLA or using HuggingFace repo IDs")
+
+
 
 

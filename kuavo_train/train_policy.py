@@ -1,4 +1,23 @@
 import lerobot_patches.custom_patches  # Ensure custom patches are applied, DON'T REMOVE THIS LINE!
+
+# 🔧 在导入任何库之前设置环境变量，避免从 HuggingFace 下载
+# 优先使用本地缓存，如果本地缓存不存在则使用离线模式
+import os
+# 设置 HuggingFace 缓存目录（如果已下载模型，会优先使用本地缓存）
+# 注意：需要根据你的实际路径修改
+_hf_cache_dir = os.environ.get("HF_HOME", os.path.expanduser("~/.cache/huggingface"))
+os.environ.setdefault("HF_HOME", _hf_cache_dir)
+os.environ.setdefault("TRANSFORMERS_CACHE", _hf_cache_dir)
+os.environ.setdefault("HF_DATASETS_CACHE", os.path.join(_hf_cache_dir, "datasets"))
+
+# 如果设置了 HF_HUB_OFFLINE=1，则强制离线模式（需要模型已在本地缓存中）
+# 如果未设置，则优先使用本地缓存，如果本地没有则尝试下载
+# 如果容器网络有问题，建议先在外网下载模型，然后设置 HF_HUB_OFFLINE=1
+if os.environ.get("HF_HUB_OFFLINE", "0") == "1":
+    print("⚠️  HF_HUB_OFFLINE=1: 强制离线模式，将只使用本地缓存的模型")
+    print(f"   缓存目录: {_hf_cache_dir}")
+    print("   如果模型不在缓存中，请先在外网下载模型，或设置 vlm_model_name 为本地路径")
+
 from lerobot.configs.policies import PolicyFeature
 from typing import Any
 
@@ -27,6 +46,21 @@ from kuavo_train.utils.utils import save_rng_state, load_rng_state
 from lerobot.policies.act.modeling_act import ACTPolicy
 from diffusers.optimization import get_scheduler
 from utils.transforms import ImageTransforms, ImageTransformsConfig, ImageTransformConfig
+
+# Import SmolVLA
+try:
+    from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+    SMOLVLA_AVAILABLE = True
+except ImportError as e:
+    SMOLVLA_AVAILABLE = False
+    print(f"Warning: SmolVLA is not available (ImportError: {e}).")
+    print("Please install smolvla dependencies:")
+    print("  Option 1: pip install transformers num2words accelerate safetensors")
+    print("  Option 2: pip install -e \".[smolvla]\" (may affect torch version)")
+except Exception as e:
+    SMOLVLA_AVAILABLE = False
+    print(f"Warning: SmolVLA import failed with unexpected error: {type(e).__name__}: {e}")
+    print("Please check your environment and dependencies.")
 
 from functools import partial
 from contextlib import nullcontext
@@ -121,12 +155,46 @@ def build_policy_config(cfg, input_features, output_features):
     policy_cfg.output_features = _normalize_feature_dict(policy_cfg.output_features)
     return policy_cfg
 
-def build_policy(name, policy_cfg, dataset_stats):
-    policy = {
+def build_policy(name, policy_cfg, dataset_stats, pretrained_path=None):
+    """
+    Build policy model.
+    
+    Args:
+        name: Policy name (e.g., 'smolvla', 'diffusion', 'act')
+        policy_cfg: Policy configuration
+        dataset_stats: Dataset statistics
+        pretrained_path: Optional path to pretrained model. If provided, will load from this path instead of training from scratch.
+    
+    Returns:
+        Policy model instance
+    """
+    policy_dict = {
         "diffusion": CustomDiffusionPolicyWrapper,
         "act": ACTPolicy,
-    }[name](policy_cfg, dataset_stats)
-    return policy
+    }
+    
+    # Add SmolVLA if available
+    if SMOLVLA_AVAILABLE:
+        policy_dict["smolvla"] = SmolVLAPolicy
+    
+    if name not in policy_dict:
+        raise ValueError(f"Policy {name} not supported. Available policies: {list(policy_dict.keys())}")
+    
+    # If pretrained_path is provided, load from pretrained model
+    if pretrained_path is not None and Path(pretrained_path).exists():
+        print(f"📦 Loading pretrained model from: {pretrained_path}")
+        # Use from_pretrained to load the model
+        # Note: from_pretrained may need dataset_stats, but it's usually loaded from the saved config
+        policy = policy_dict[name].from_pretrained(Path(pretrained_path), strict=False)
+        print(f"✅ Pretrained model loaded successfully")
+        return policy
+    else:
+        # Train from scratch
+        if pretrained_path is not None:
+            print(f"⚠️  Warning: Pretrained path specified but not found: {pretrained_path}")
+            print("   Training from scratch instead...")
+        policy = policy_dict[name](policy_cfg, dataset_stats)
+        return policy
 
 def build_policy_config(cfg, input_features, output_features):
     def _normalize_feature_dict(d: Any) -> dict[str, PolicyFeature]:
@@ -163,7 +231,15 @@ def main(cfg: DictConfig):
     output_directory.mkdir(parents=True, exist_ok=True)
     writer = SummaryWriter(log_dir=str(output_directory))
 
-    device = torch.device(cfg.training.device)
+    # Set device with automatic fallback to CPU if CUDA is not available
+    requested_device = cfg.training.device
+    if requested_device.startswith("cuda") and not torch.cuda.is_available():
+        print(f"⚠️  Warning: CUDA requested but not available. Switching to CPU.")
+        device = torch.device("cpu")
+        # Update config to reflect actual device
+        cfg.training.device = "cpu"
+    else:
+        device = torch.device(requested_device)
 
     # Dataset metadata and features
     dataset_metadata = LeRobotDatasetMetadata(cfg.repoid, root=cfg.root)
@@ -181,8 +257,11 @@ def main(cfg: DictConfig):
     policy_cfg = build_policy_config(cfg, input_features, output_features)
     print("policy_cfg", policy_cfg)
 
-    # Build policy
-    policy = build_policy(cfg.policy_name, policy_cfg, dataset_stats=dataset_metadata.stats)
+    # Check if pretrained model path is specified
+    pretrained_path = OmegaConf.select(cfg, "training.pretrained_model_path", default=None)
+    
+    # Build policy (will load from pretrained if path is specified)
+    policy = build_policy(cfg.policy_name, policy_cfg, dataset_stats=dataset_metadata.stats, pretrained_path=pretrained_path)
     optimizer, lr_scheduler = build_optimizer_and_scheduler(policy, cfg, dataset_metadata.info["total_frames"])
     
     # Initialize AMP GradScaler if use_amp is True
@@ -263,11 +342,16 @@ def main(cfg: DictConfig):
     delta_timestamps = build_delta_timestamps(dataset_metadata, policy_cfg)
 
     image_transforms = build_augmenter(cfg.training.RGB_Augmenter)
-    dataset = LeRobotDataset(
+    
+    # 检查是否需要覆盖任务描述（主要用于SmolVLA）
+    override_task_desc = OmegaConf.select(cfg, "training.override_task_description", default=None)
+    
+    dataset = CustomLeRobotDataset(
         cfg.repoid,
         delta_timestamps=delta_timestamps,
         root=cfg.root,
         image_transforms=image_transforms,
+        override_task_description=override_task_desc,  # 传递任务描述覆盖
     )
 
     # Training loop

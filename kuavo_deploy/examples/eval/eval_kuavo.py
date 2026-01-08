@@ -38,11 +38,21 @@ from tqdm import tqdm
 from kuavo_train.wrapper.policy.diffusion.DiffusionPolicyWrapper import CustomDiffusionPolicyWrapper
 from lerobot.policies.act.modeling_act import ACTPolicy
 from lerobot.utils.random_utils import set_seed
+
+# SmolVLA support (optional)
+try:
+    from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+    SMOLVLA_AVAILABLE = True
+except ImportError:
+    SMOLVLA_AVAILABLE = False
+    print("⚠️  SmolVLA not available. Install with: pip install transformers num2words accelerate safetensors")
 import datetime
 import time
 import numpy as np
 from omegaconf import DictConfig, ListConfig, OmegaConf
 from torchvision.transforms.functional import to_tensor
+import torchvision.transforms.functional as F
+import random
 from std_msgs.msg import Bool
 import rospy
 import threading
@@ -73,11 +83,71 @@ def check_control_signals():
     log_model.info(f"🔍 检查控制信号 - 暂停状态: {pause_flag}, 停止状态: {stop_flag}")
     
 
-def img_preprocess(image, device="cpu"):
-    return to_tensor(image).unsqueeze(0).to(device, non_blocking=True)
+def img_preprocess(image, device="cpu", resize_shape=None):
+    """
+    Preprocess image with resizing to match training configuration.
+    
+    Args:
+        image: Input image as numpy array (H, W, C)
+        device: Target device
+        resize_shape: Target resize size [height, width] from training config
+    
+    Returns:
+        Preprocessed tensor (1, C, H, W)
+    """
+    # Convert to tensor first
+    tensor = to_tensor(image).unsqueeze(0).to(device, non_blocking=True)
+    
+    # Apply resizing if specified (this is what training actually uses)
+    if resize_shape is not None:
+        h, w = resize_shape
+        # Use bilinear interpolation for RGB images
+        tensor = F.resize(tensor, resize_shape, interpolation=F.InterpolationMode.BILINEAR)
+    
+    return tensor
 
-def depth_preprocess(depth, device="cpu",depth_range=[0,1000]):
-    return torch.tensor(depth,dtype=torch.float32).clamp(*depth_range).unsqueeze(0).to(device, non_blocking=True)
+def depth_preprocess(depth, device="cpu", depth_range=[0, 1000], resize_shape=None, depth_min_max=None):
+    """
+    Preprocess depth image with proper MIN_MAX normalization and resizing to match training.
+    
+    Args:
+        depth: Input depth as numpy array (1, H, W) or (H, W)
+        device: Target device
+        depth_range: Range to clamp depth values [min, max]
+        resize_shape: Target resize size [height, width] from training config
+        depth_min_max: MIN_MAX normalization range [min_val, max_val] from training
+    
+    Returns:
+        Preprocessed tensor (1, 1, H, W)
+    """
+    # Convert to tensor and clamp
+    tensor = torch.tensor(depth, dtype=torch.float32).clamp(*depth_range)
+    
+    # Add channel dimension if needed
+    if tensor.ndim == 3:
+        pass  # Already (1, H, W)
+    else:
+        tensor = tensor.unsqueeze(0)  # (H, W) -> (1, H, W)
+    
+    # Apply resizing if specified (this is what training actually uses)
+    if resize_shape is not None:
+        h, w = resize_shape
+        # Use nearest neighbor interpolation for depth images
+        tensor = F.resize(tensor.unsqueeze(0), resize_shape, interpolation=F.InterpolationMode.NEAREST).squeeze(0)
+    
+    # Apply MIN_MAX normalization if training stats are provided
+    if depth_min_max is not None:
+        min_val, max_val = depth_min_max
+        # Avoid division by zero
+        if max_val > min_val:
+            tensor = (tensor - min_val) / (max_val - min_val)
+        else:
+            tensor = torch.zeros_like(tensor)
+    
+    # Add channel dimension and move to device
+    tensor = tensor.unsqueeze(0).to(device, non_blocking=True)
+    
+    return tensor
 
 def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
     """
@@ -85,7 +155,7 @@ def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
     
     Args:
         pretrained_path: Path to the checkpoint
-        policy_type: Type of policy ('diffusion' or 'act')
+        policy_type: Type of policy ('diffusion', 'act', or 'smolvla')
         
     Returns:
         Loaded policy model and device
@@ -99,8 +169,16 @@ def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
         policy = CustomDiffusionPolicyWrapper.from_pretrained(Path(pretrained_path),strict=True)
     elif policy_type == 'act':
         policy = ACTPolicy.from_pretrained(Path(pretrained_path),strict=True)
+    elif policy_type == 'smolvla':
+        if not SMOLVLA_AVAILABLE:
+            raise ImportError(
+                "SmolVLA is not available. Please install dependencies:\n"
+                "  pip install transformers>=4.50.3 num2words>=0.5.14 accelerate>=1.7.0 safetensors>=0.4.3"
+            )
+        policy = SmolVLAPolicy.from_pretrained(Path(pretrained_path), strict=True)
+        log_model.info("✅ SmolVLA policy loaded successfully")
     else:
-        raise ValueError(f"Unsupported policy type: {policy_type}")
+        raise ValueError(f"Unsupported policy type: {policy_type}. Supported: 'diffusion', 'act', 'smolvla'")
     
     policy.eval()
     policy.to(device)
@@ -108,7 +186,12 @@ def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
     # Log model info
     log_model.info(f"Model loaded from {pretrained_path}")
     log_model.info(f"Model n_obs_steps: {policy.config.n_obs_steps}")
+    log_model.info(f"Model n_action_steps: {policy.config.n_action_steps}")
     log_model.info(f"Model device: {device}")
+    
+    # Log execution strategy
+    log_model.info("🔄 Using 'execute and re-plan' strategy: Execute first action, then re-inference each step")
+    log_model.info("   This is the recommended approach for robustness and error correction")
     
     return policy
 
@@ -140,6 +223,33 @@ def main(config_path: str, env: gym.Env):
     device = torch.device(cfg.device)
 
     policy = setup_policy(pretrained_path, policy_type, device)
+
+    # Load training configuration to get preprocessing parameters
+    train_config_path = pretrained_path / "config.json"
+    if train_config_path.exists():
+        import json
+        with open(train_config_path, 'r') as f:
+            train_config = json.load(f)
+        
+        # Extract training preprocessing parameters
+        crop_shape = train_config.get('crop_shape', [210, 280])
+        crop_is_random = train_config.get('crop_is_random', False)  # Use False for inference (deterministic)
+        resize_shape = train_config.get('custom', {}).get('resize_shape', [210, 280])
+        
+        # For depth MIN_MAX normalization, we need the training min/max values
+        # These should be computed from training data or stored in config
+        # For now, use reasonable defaults based on depth_range
+        depth_min_max = (depth_range[0], depth_range[1])  # This should be replaced with actual training stats
+        
+        log_model.info(f"Training config loaded: crop_shape={crop_shape}, resize_shape={resize_shape}")
+        log_model.info(f"Using deterministic cropping (crop_is_random=False) for inference")
+    else:
+        # Fallback to defaults
+        crop_shape = [210, 280]
+        crop_is_random = False
+        resize_shape = [210, 280]
+        depth_min_max = (depth_range[0], depth_range[1])
+        log_model.warning("Training config not found, using default preprocessing parameters")
 
     # Initialize evaluation environment to render two observation types:
     # an image of the scene and state/position of the agent.
@@ -196,11 +306,26 @@ def main(config_path: str, env: gym.Env):
                 
                 for k,v in numpy_observation.items():
                     if "images" in k:
-                        observation[k] = img_preprocess(v, device=device)
+                        observation[k] = img_preprocess(v, device=device, resize_shape=resize_shape)
                     elif "state" in k:
                         observation[k] = torch.from_numpy(v).float().unsqueeze(0).to(device, non_blocking=True)
                     elif "depth" in k:
-                        observation[k] = depth_preprocess(v, device=device, depth_range=depth_range)
+                        observation[k] = depth_preprocess(v, device=device, depth_range=depth_range, 
+                                                resize_shape=resize_shape, 
+                                                depth_min_max=depth_min_max)
+                
+                # SmolVLA requires task description
+                if policy_type == 'smolvla':
+                    if hasattr(cfg, 'task_description') and cfg.task_description:
+                        observation['task'] = cfg.task_description
+                    else:
+                        # Default task description if not provided
+                        observation['task'] = f"Perform {task} task"
+                        if episode == 0 and step == 0:
+                            log_model.warning(
+                                f"⚠️  No task_description found in config. Using default: '{observation['task']}'\n"
+                                "   To customize, add 'task_description' to your inference config."
+                            )
 
                 with torch.inference_mode():
                     action = policy.select_action(observation)

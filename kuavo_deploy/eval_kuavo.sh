@@ -35,6 +35,8 @@ else
     SCRIPT_DIR="$(cd "$(dirname "$0")" >/dev/null 2>&1 && pwd)"
 fi
 
+CUDA_VISIBLE_DEVICES=0
+
 # 脚本文件路径
 SCRIPT="$SCRIPT_DIR/examples/scripts/script.py"
 AUTO_TEST_SCRIPT="$SCRIPT_DIR/examples/scripts/script_auto_test.py"

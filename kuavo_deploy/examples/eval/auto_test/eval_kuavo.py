@@ -41,6 +41,16 @@ from tqdm import tqdm
 from kuavo_train.wrapper.policy.diffusion.DiffusionPolicyWrapper import CustomDiffusionPolicyWrapper
 from lerobot.policies.act.modeling_act import ACTPolicy
 from lerobot.utils.random_utils import set_seed
+
+# SmolVLA support (optional)
+# 注意：导入 SmolVLAPolicy 会触发 custom_patches 中的 patch 执行
+# 这确保了 patch 信息在模型加载之前就显示
+try:
+    from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+    SMOLVLA_AVAILABLE = True
+except ImportError:
+    SMOLVLA_AVAILABLE = False
+    print("⚠️  SmolVLA not available. Install with: pip install transformers num2words accelerate safetensors")
 import datetime
 import time
 import numpy as np
@@ -96,8 +106,8 @@ def check_control_signals():
 def img_preprocess(image, device="cpu"):
     return to_tensor(image).unsqueeze(0).to(device, non_blocking=True)
 
-def depth_preprocess(depth, device="cpu"):
-    return torch.tensor(depth,dtype=torch.float32).unsqueeze(0).to(device, non_blocking=True)
+def depth_preprocess(depth, device="cpu",depth_range=[0,1000]):
+    return torch.tensor(depth,dtype=torch.float32).clamp(*depth_range).unsqueeze(0).to(device, non_blocking=True)
 
 def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
     """
@@ -105,30 +115,95 @@ def setup_policy(pretrained_path, policy_type, device=torch.device("cuda")):
     
     Args:
         pretrained_path: Path to the checkpoint
-        policy_type: Type of policy ('diffusion' or 'act')
+        policy_type: Type of policy ('diffusion', 'act', or 'smolvla') - case insensitive
+        device: torch device to use
         
     Returns:
         Loaded policy model and device
     """
     
+    # Normalize policy_type to lowercase for case-insensitive matching
+    policy_type = policy_type.lower() if policy_type else policy_type
+    
+    # Verify device availability before loading model
+    if device.type == 'cuda':
+        if not torch.cuda.is_available():
+            log_model.warning("⚠️  CUDA不可用，切换到CPU模式")
+            device = torch.device("cpu")
+        else:
+            try:
+                # Test CUDA initialization before loading model
+                test_tensor = torch.zeros(1).to(device)
+                del test_tensor
+                torch.cuda.empty_cache()
+                # CUDA 设备验证已简化，避免影响实时通讯
+            except RuntimeError as e:
+                log_model.error(f"❌ CUDA设备验证失败: {e}")
+                log_model.warning("⚠️  切换到CPU模式")
+                device = torch.device("cpu")
+    
     if device.type == 'cpu':
-        log_model.warning("Warning: Using CPU for inference, this may be slow.")
-        time.sleep(3)  
+        log_model.warning("⚠️  使用CPU进行推理，速度可能较慢")
+        time.sleep(2)  
     
-    if policy_type == 'diffusion':
-        policy = CustomDiffusionPolicyWrapper.from_pretrained(Path(pretrained_path),strict=True)
-    elif policy_type == 'act':
-        policy = ACTPolicy.from_pretrained(Path(pretrained_path),strict=True)
-    else:
-        raise ValueError(f"Unsupported policy type: {policy_type}")
+    # Load policy model
+    # 确保路径是绝对路径字符串（from_pretrained 需要绝对路径来区分本地路径和 HuggingFace repo ID）
+    pretrained_path_str = str(Path(pretrained_path).resolve())
+    # 简化日志输出，避免影响实时通讯
     
-    policy.eval()
-    policy.to(device)
-    policy.reset()
-    # Log model info
-    log_model.info(f"Model loaded from {pretrained_path}")
-    log_model.info(f"Model n_obs_steps: {policy.config.n_obs_steps}")
-    log_model.info(f"Model device: {device}")
+    try:
+        if policy_type == 'diffusion':
+            policy = CustomDiffusionPolicyWrapper.from_pretrained(pretrained_path_str, strict=True)
+        elif policy_type == 'act':
+            policy = ACTPolicy.from_pretrained(pretrained_path_str, strict=True)
+        elif policy_type == 'smolvla':
+            if not SMOLVLA_AVAILABLE:
+                raise ImportError(
+                    "SmolVLA is not available. Please install dependencies:\n"
+                    "  pip install transformers>=4.50.3 num2words>=0.5.14 accelerate>=1.7.0 safetensors>=0.4.3"
+                )
+            policy = SmolVLAPolicy.from_pretrained(pretrained_path_str, strict=True)
+            log_model.info("✅ SmolVLA policy loaded successfully")
+            
+            # 确保 VLM 模型在推理前完全加载（静默初始化，避免日志干扰）
+            # 通过访问模型属性来触发 VLM 的初始化
+            if hasattr(policy, 'model') and hasattr(policy.model, 'vlm_with_expert'):
+                # 触发 VLM 模型的初始化（访问属性会触发 __init__ 中的加载）
+                _ = policy.model.vlm_with_expert
+                # 进一步访问 VLM 模型以确保完全加载
+                if hasattr(policy.model.vlm_with_expert, 'vlm'):
+                    _ = policy.model.vlm_with_expert.vlm
+                if hasattr(policy.model.vlm_with_expert, 'processor'):
+                    _ = policy.model.vlm_with_expert.processor
+        else:
+            raise ValueError(f"Unsupported policy type: {policy_type}. Supported: 'diffusion', 'act', 'smolvla'")
+        
+        # Move model to device
+        policy.eval()
+        policy.to(device)
+        policy.reset()
+        
+        # 简化日志输出，避免影响实时通讯
+        log_model.info(f"✅ 模型加载成功 (n_obs_steps: {policy.config.n_obs_steps})")
+        
+    except RuntimeError as e:
+        if "CUDA" in str(e) and device.type == 'cuda':
+            log_model.error(f"❌ CUDA错误: {e}")
+            log_model.warning("⚠️  尝试切换到CPU模式重新加载模型")
+            device = torch.device("cpu")
+            # Retry with CPU (使用绝对路径字符串)
+            if policy_type == 'diffusion':
+                policy = CustomDiffusionPolicyWrapper.from_pretrained(pretrained_path_str, strict=True)
+            elif policy_type == 'act':
+                policy = ACTPolicy.from_pretrained(pretrained_path_str, strict=True)
+            elif policy_type == 'smolvla':
+                policy = SmolVLAPolicy.from_pretrained(pretrained_path_str, strict=True)
+            policy.eval()
+            policy.to(device)
+            policy.reset()
+            log_model.warning("⚠️  模型已切换到CPU模式")
+        else:
+            raise
     
     return policy
 
@@ -204,15 +279,60 @@ def main(config_path: str, episode: int):
     # eval_episodes = cfg.eval_episodes
     seed = cfg.seed
     start_seed = cfg.start_seed
-    policy_type = cfg.policy_type
+    # Normalize policy_type to lowercase for case-insensitive matching
+    policy_type = cfg.policy_type.lower() if cfg.policy_type else cfg.policy_type
     task = cfg.task
     method = cfg.method
     timestamp = cfg.timestamp
     epoch = cfg.epoch
     env_name = cfg.env_name
+    depth_range = cfg.depth_range
 
-    pretrained_path = Path(f"outputs/train/{task}/{method}/{timestamp}/epoch{epoch}")
-    output_directory = Path(f"outputs/eval/{task}/{method}/{timestamp}/epoch{epoch}")
+    # 将相对路径转换为绝对路径
+    # 首先尝试从配置文件路径推断项目根目录
+    config_path_obj = Path(config_path).resolve()
+    project_root = None
+    
+    # 方法1: 从配置文件路径向上查找包含 'configs' 和 'outputs' 的目录
+    current = config_path_obj.parent
+    while current != current.parent:  # 直到根目录
+        if (current / "configs").exists() and (current / "outputs").exists():
+            project_root = current
+            break
+        current = current.parent
+    
+    # 方法2: 如果找不到，尝试当前工作目录
+    if project_root is None:
+        cwd = Path.cwd()
+        if (cwd / "configs").exists() and (cwd / "outputs").exists():
+            project_root = cwd
+        else:
+            # 方法3: 尝试常见的项目根目录路径
+            possible_roots = [
+                Path("/mnt/data/kuavo/kuavo_data_challenge"),
+                Path.home() / "Downloads" / "kuavo_data_challenge",
+                Path.home() / "kuavo_data_challenge",
+            ]
+            for root in possible_roots:
+                if root.exists() and (root / "configs").exists() and (root / "outputs").exists():
+                    project_root = root
+                    break
+    
+    # 如果还是找不到，使用当前工作目录（相对路径）
+    if project_root is None:
+        log_model.warning(f"⚠️  无法确定项目根目录，使用相对路径")
+        log_model.warning(f"   配置文件路径: {config_path}")
+        log_model.warning(f"   当前工作目录: {Path.cwd()}")
+        pretrained_path = Path(f"outputs/train/{task}/{method}/{timestamp}/epoch{epoch}")
+        output_directory = Path(f"outputs/eval/{task}/{method}/{timestamp}/epoch{epoch}")
+    else:
+        pretrained_path = project_root / "outputs" / "train" / task / method / timestamp / f"epoch{epoch}"
+        output_directory = project_root / "outputs" / "eval" / task / method / timestamp / f"epoch{epoch}"
+    
+    # 确保路径是绝对路径（对于 from_pretrained 很重要）
+    pretrained_path = pretrained_path.resolve()
+    output_directory = output_directory.resolve()
+    
     # Create a directory to store the video of the evaluation
     output_directory.mkdir(parents=True, exist_ok=True)
 
@@ -222,8 +342,27 @@ def main(config_path: str, episode: int):
     # set seed
     set_seed(seed=seed)
 
-    # Select your device
-    device = torch.device(cfg.device)
+    # Select your device with CUDA availability check
+    requested_device = cfg.device
+    if requested_device.startswith("cuda"):
+        if not torch.cuda.is_available():
+            log_model.warning("⚠️  CUDA requested but not available. Switching to CPU.")
+            device = torch.device("cpu")
+        else:
+            # Check if CUDA can be initialized properly
+            try:
+                # Try to initialize CUDA context early with the requested device
+                device = torch.device(requested_device)
+                test_tensor = torch.zeros(1).to(device)
+                del test_tensor
+                torch.cuda.empty_cache()
+                # CUDA 设备信息已简化，避免影响实时通讯
+            except RuntimeError as e:
+                log_model.error(f"❌ CUDA初始化失败: {e}")
+                log_model.warning("⚠️  切换到CPU模式")
+                device = torch.device("cpu")
+    else:
+        device = torch.device(requested_device)
 
     policy = setup_policy(pretrained_path, policy_type, device)
 
@@ -277,6 +416,11 @@ def main(config_path: str, episode: int):
 
     steps_records = []
 
+    # 获取推理频率配置，用于控制推理速度（在推理循环开始前获取，避免影响启动）
+    ros_rate = env.ros_rate if hasattr(env, 'ros_rate') else 10  # 默认10Hz
+    step_interval = 1.0 / ros_rate  # 每个step应该间隔的时间（秒）
+    log_model.info(f"推理频率设置为: {ros_rate} Hz (每步间隔: {step_interval:.3f}s)")
+
     step = 0
     done = False
     while not done:
@@ -291,13 +435,23 @@ def main(config_path: str, episode: int):
 
         observation = {}
         
+        # SmolVLA requires task description
+        if policy_type.lower() == 'smolvla':
+            if hasattr(cfg, 'task_description') and cfg.task_description:
+                observation['task'] = cfg.task_description
+            else:
+                # Default task description if not provided
+                observation['task'] = f"Perform {task} task"
+        
         for k,v in numpy_observation.items():
             if "images" in k:
                 observation[k] = img_preprocess(v, device=device)
             elif "state" in k:
                 observation[k] = torch.from_numpy(v).float().unsqueeze(0).to(device, non_blocking=True)
             elif "depth" in k:
-                observation[k] = depth_preprocess(v, device=device)
+                # SmolVLA does not support depth data, skip it
+                if policy_type.lower() != 'smolvla':
+                    observation[k] = depth_preprocess(v, device=device, depth_range=depth_range)
 
         with torch.inference_mode():
             action = policy.select_action(observation)
@@ -338,9 +492,10 @@ def main(config_path: str, episode: int):
             "joint_state": joint_list,
         })
 
-        # 相机帧记录
+        # 相机帧记录（只记录实际存在于observation中的键，SmolVLA会跳过深度数据）
         for k in cam_keys:
-            frame_map[k].append(observation[k].squeeze(0).cpu().numpy().transpose(1, 2, 0))
+            if k in observation:  # 检查键是否存在（SmolVLA会跳过深度数据）
+                frame_map[k].append(observation[k].squeeze(0).cpu().numpy().transpose(1, 2, 0))
 
         # The rollout is considered done when the success state is reached (i.e. terminated is True),
         # or the maximum number of iterations is reached (i.e. truncated is True)
@@ -349,15 +504,24 @@ def main(config_path: str, episode: int):
         step += 1
 
         end_time = time.time()
-        log_model.info(f"Step {step} time: {end_time - start_time:.3f}s")
+        step_duration = end_time - start_time
+        log_model.info(f"Step {step} time: {step_duration:.3f}s")
+        
+        # 根据ros_rate控制推理速度，确保不会过快
+        if step_duration < step_interval:
+            sleep_time = step_interval - step_duration
+            time.sleep(sleep_time)
+            log_model.debug(f"延迟 {sleep_time:.3f}s 以符合推理频率要求")
     
     # Get the speed of environment (i.e. its number of frames per second).
     fps = env.ros_rate
     
+    # Only save frames for cameras that were actually recorded (SmolVLA skips depth)
     for cam in cam_keys:
-        frames = frame_map[cam]
-        output_path = output_directory / f"rollout_{episode}_{cam}.mp4"
-        imageio.mimsave(str(output_path), frames, fps=fps)
+        if cam in frame_map and len(frame_map[cam]) > 0:  # 检查是否有记录的数据
+            frames = frame_map[cam]
+            output_path = output_directory / f"rollout_{episode}_{cam}.mp4"
+            imageio.mimsave(str(output_path), frames, fps=fps)
 
     # Build and append episode record
     success = success_evt.is_set()

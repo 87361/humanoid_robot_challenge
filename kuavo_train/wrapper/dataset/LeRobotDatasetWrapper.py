@@ -20,6 +20,7 @@ class CustomLeRobotDataset(LeRobotDataset):
         download_videos: bool = True,
         video_backend: str | None = None,
         batch_encoding_size: int = 1,
+        override_task_description: str | None = None,  # 新增：覆盖数据集元数据中的任务描述
     ):
         super().__init__(repo_id,
                          root,
@@ -33,6 +34,17 @@ class CustomLeRobotDataset(LeRobotDataset):
                          video_backend,
                          batch_encoding_size,
                          )
+        
+        # 保存任务描述覆盖选项
+        self.override_task_description = override_task_description
+        
+        # 如果提供了覆盖描述，显示信息
+        if self.override_task_description:
+            original_tasks = self.meta.tasks
+            print(f"📝 任务描述覆盖:")
+            print(f"   原始描述 (数据集): {original_tasks}")
+            print(f"   覆盖描述 (训练用): ['{self.override_task_description}']")
+            print(f"   ⚠️  注意：数据集元数据不会被修改，仅影响当前训练")
     
 
     def __getitem__(self, idx) -> dict:
@@ -96,6 +108,11 @@ class CustomLeRobotDataset(LeRobotDataset):
 
         # Add task as a string
         task_idx = item["task_index"].item()
+        
+        # 如果提供了任务描述覆盖，使用覆盖的描述；否则使用元数据中的描述
+        if self.override_task_description:
+            item["task"] = self.override_task_description
+        else:
         item["task"] = self.meta.tasks[task_idx]
 
         return item

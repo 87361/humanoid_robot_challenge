@@ -21,6 +21,7 @@ class Config_Inference:
     max_episode_steps: int
     env_name: str
     depth_range: List[int] = None  # Depth range for depth images, in mm
+    task_description: str = None  # Task description for SmolVLA (optional for other policies)
 
 def load_inference_config(config_path: str = None) -> Config_Inference:
     """Load configuration from YAML file.
@@ -53,7 +54,8 @@ def load_inference_config(config_path: str = None) -> Config_Inference:
         epoch=config_dict['epoch'],
         max_episode_steps=config_dict['max_episode_steps'],
         env_name=config_dict['env_name'],
-        depth_range=config_dict.get('depth_range', (0, 1000))  # Optional field
+        depth_range=config_dict.get('depth_range', (0, 1000)),  # Optional field
+        task_description=config_dict.get('task_description', None)  # Optional field for SmolVLA
     )
 
 if __name__ == "__main__":

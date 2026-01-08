@@ -61,7 +61,8 @@ is_binary: false # 是否使用二值化夹爪，灵巧手，default=false
 # inference config，模型推理配置的修改
 go_bag_path: /your_bag_path  # 推理时需要提供bag包的完整路径，如：到达预抓取姿态等，可直接拷贝一个训练用rosbag控制
 
-policy_type: "diffusion"  # 策略名字，支持diffusion，act等
+policy_type: "diffusion"  # 策略名字，支持diffusion，act，smolvla等
+# task_description: "Pick up the red object and place it in the box"  # SmolVLA策略需要的任务描述（仅SmolVLA必需，其他策略可不填）
 use_delta: false  # 是否使用增量动作，default=false（暂未支持）
 eval_episodes: 1  # 测试回合数，真机默认为1
 seed: 42  # 随机种子，真机中仅模型状态可固定，
