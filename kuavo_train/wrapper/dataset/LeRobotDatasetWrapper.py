@@ -41,6 +41,14 @@ class CustomLeRobotDataset(LeRobotDataset):
         else:
             print(f" 数据集加载: 所有episodes (共 {self.meta.total_episodes} 个)")
         
+        # 创建全局episode索引到相对索引的映射（用于部分episodes加载）
+        # 当使用部分episodes时，episode_data_index是基于相对索引构建的（0, 1, 2, ...）
+        # 但hf_dataset中的episode_index仍然是全局索引，需要映射
+        if episodes is not None:
+            self.episode_to_relative_idx = {ep_idx: rel_idx for rel_idx, ep_idx in enumerate(episodes)}
+        else:
+            self.episode_to_relative_idx = None
+        
         # 保存任务描述覆盖选项
         self.override_task_description = override_task_description
         
@@ -55,7 +63,14 @@ class CustomLeRobotDataset(LeRobotDataset):
 
     def __getitem__(self, idx) -> dict:
         item = self.hf_dataset[idx]
-        ep_idx = item["episode_index"].item()
+        ep_idx_global = item["episode_index"].item()
+        
+        # 如果使用了部分episodes，需要将全局episode索引映射到相对索引
+        # episode_data_index是基于相对索引构建的（0, 1, 2, ...），而不是全局索引
+        if self.episode_to_relative_idx is not None:
+            ep_idx = self.episode_to_relative_idx[ep_idx_global]
+        else:
+            ep_idx = ep_idx_global
         # print("before", item.keys())
 
         query_indices = None
@@ -72,7 +87,8 @@ class CustomLeRobotDataset(LeRobotDataset):
         if len(self.meta.video_keys) > 0:
             current_ts = item["timestamp"].item()
             query_timestamps = self._get_query_timestamps(current_ts, query_indices)
-            video_frames = self._query_videos(query_timestamps, ep_idx)
+            # _query_videos需要全局episode索引，因为视频文件路径基于全局索引
+            video_frames = self._query_videos(query_timestamps, ep_idx_global)
             # print("video",video_frames.keys(),item.keys())
             item = {**video_frames, **item}
         # print("after", item.keys())
