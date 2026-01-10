@@ -493,16 +493,22 @@ def populate_dataset(
 
             # ~~~~~~~~~~~~~~~~~~~~~~~~~deal with cmd_pos_world and gap_flag under task4 ~~~~~~~~~~~~~~~~~~~~~~~~~
             if not kuavo.ONLY_HALF_UP_BODY:
-                cmd_pos_world = cmd_pos_world_action[i]
-                # 6. 断点标志 (1维): 检查action_kuavo_arm_traj是否包含999
                 gap_flag = 1.0 if np.any(action_kuavo_arm_traj[i] == 999.0) else 0.0
-                # 合并所有action
-                final_action = np.concatenate([
-                    final_action,
-                    cmd_pos_world,
-                    np.array([gap_flag], dtype=np.float32)
-                ], axis=0)
-            
+
+                # cmd_pos_world_action 可能为空（例如 TASK3），此时不要访问 [i]
+                if cmd_pos_world_action is not None and len(cmd_pos_world_action) > 0:
+                    cmd_pos_world = cmd_pos_world_action[i]
+                    final_action = np.concatenate(
+                        [final_action, cmd_pos_world, np.array([gap_flag], dtype=np.float32)],
+                        axis=0
+                    )
+                else:
+                    # TASK3：只拼 gap_flag（或你也可以选择直接不拼任何东西）
+                    final_action = np.concatenate(
+                        [final_action, np.array([gap_flag], dtype=np.float32)],
+                        axis=0
+                    )
+
             frame = {
                 "observation.state": torch.from_numpy(final_state).type(torch.float32),      # left+right: pos+rot6d+gripper;  dim: 2*10           
                 "action": torch.from_numpy(final_action).type(torch.float32),                # left+right: pos+rot6d+gripper;  dim: 2*10                  

@@ -77,7 +77,7 @@ class SmolVLMWithExpertModel(nn.Module):
             self.vlm = AutoModelForImageTextToText.from_pretrained(
                 model_id,
                 device_map="auto",
-                torch_dtype=torch.float16, # 12.20修改
+                torch_dtype=torch.float32, # 12.20修改
                 low_cpu_mem_usage=True,
             )
             config = self.vlm.config
@@ -85,10 +85,10 @@ class SmolVLMWithExpertModel(nn.Module):
         else:
             config = AutoConfig.from_pretrained(model_id)
             # 强制指定 torch_dtype 为 float16
-            config.torch_dtype = torch.float16
+            config.torch_dtype = torch.float32
             self.vlm = SmolVLMForConditionalGeneration(config=config)
             # 将模型转换为 float16
-            self.vlm = self.vlm.to(torch.float16)
+            self.vlm = self.vlm.to(torch.float32)
         self.processor = AutoProcessor.from_pretrained(model_id)
         if num_vlm_layers > 0:
             print(f"Reducing the number of VLM layers to {num_vlm_layers} ...")

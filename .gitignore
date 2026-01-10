@@ -231,6 +231,7 @@ third_party/lerobot/tests/artifacts/
 # 如果你的数据文件夹叫 kuavo_data_challenge 或 data
 data/
 Task3_1-200_trans/
+Task3_1-600_trans/
 
 # 忽略 Hydra/训练框架产生的运行记录
 # 你的 log 报错信息里提到了 overrides，说明可能用了 Hydra
@@ -242,3 +243,48 @@ multirun/
 *.avi
 *.png
 *.jpg
+
+
+# Model files and checkpoints (training outputs)
+*.pth
+*.safetensors
+*.ckpt
+*.pt
+*.pth.tar
+*.zip
+*.tar.gz
+*.tar
+
+# Large data files (pickle, hdf5 - usually training data or model weights)
+*.pkl
+*.h5
+*.hdf5
+
+# Temporary and test files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Test/debug images (specific test files, adjust as needed)
+test_*.png
+depth_*.png
+*_frame*.png
+None.png
+
+# Conda environment backup files
+*.yml.bak
+*.yaml.bak
+kdc_environment.yml
+
+# IDE and editor files
+*.sublime-project
+*.sublime-workspace
+*.code-workspace
+
+# Large data files (usually training/eval data)
+*.parquet
+*.csv
