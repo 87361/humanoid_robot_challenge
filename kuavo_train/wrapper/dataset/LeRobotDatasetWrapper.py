@@ -35,13 +35,19 @@ class CustomLeRobotDataset(LeRobotDataset):
                          batch_encoding_size,
                          )
         
+        # 打印加载的episodes信息（用于确认切分是否正确）
+        if episodes is not None:
+            print(f" 数据集加载: {len(episodes)} episodes (episode {episodes[0]} 到 {episodes[-1]})")
+        else:
+            print(f" 数据集加载: 所有episodes (共 {self.meta.total_episodes} 个)")
+        
         # 保存任务描述覆盖选项
         self.override_task_description = override_task_description
         
         # 如果提供了覆盖描述，显示信息
         if self.override_task_description:
             original_tasks = self.meta.tasks
-            print(f"📝 任务描述覆盖:")
+            print(f" 任务描述覆盖:")
             print(f"   原始描述 (数据集): {original_tasks}")
             print(f"   覆盖描述 (训练用): ['{self.override_task_description}']")
             print(f"   ⚠️  注意：数据集元数据不会被修改，仅影响当前训练")
