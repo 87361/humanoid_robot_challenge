@@ -27,7 +27,7 @@ training:
     accumulation_steps: 1  # 梯度累积步数，自定义
     ema_power: 0.75  # 如果使用ema移动指数平均方法可使用这个参数，目前测试使用ema会掉性能，所以代码中不再支持
 
-    batch_size: 32  # 批次大小，官方示例用64，建议从小开始逐步增加（根据GPU显存调整）
+    batch_size: 64  # 批次大小，官方示例用64，建议从小开始逐步增加（根据GPU显存调整）
     num_workers: 8  # dataloader的num_workers
     drop_last: False  # 是否丢弃最后一个不完整的batch
     
@@ -41,8 +41,8 @@ training:
     max_training_step: 2000000  # smolvla建议使用steps进行训练，默认20000步
 
     # resume training，断点续训
-    resume: True
-    resume_timestamp: "run_20251222_125114"  # 若开启，将从outputs/train/<task>/<method>/<resume_timestamp>中加载最后一个epoch参数续训
+    resume: False
+    resume_timestamp: "run_20260110_075130"  # 若开启，将从outputs/train/<task>/<method>/<resume_timestamp>中加载最后一个epoch参数续训
 
     scheduler_name: cosine  # 学习率调整器名称，仅在policy config中不包含该调度器时生效，否则会使用policy自带的调整器，相关参数也会在下方policy里
     scheduler_warmup_steps: 1000  # 学习率预热warm up步数.
@@ -140,7 +140,7 @@ policy:
     
     # VLM backbone
     vlm_model_name:   "./third_party/SmolVLM2-500M-Video-Instruct"  #"HuggingFaceTB/SmolVLM2-500M-Video-Instruct"  # VLM骨干网络
-    load_vlm_weights: False  # 从头训练expert时设置为True，从预训练SmolVLA微调时设置为False
+    load_vlm_weights: True # 从头训练expert时设置为False，从预训练SmolVLA微调时设置为True
     
     # Image special tokens
     add_image_special_tokens: False  # 是否在图像特征周围使用特殊token

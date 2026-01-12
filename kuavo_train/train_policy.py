@@ -181,7 +181,7 @@ def build_policy_config(cfg, input_features, output_features):
     policy_cfg.input_features = _normalize_feature_dict(policy_cfg.input_features)
     policy_cfg.output_features = _normalize_feature_dict(policy_cfg.output_features)
 
-    # 🔧 递归转换所有 OmegaConf 对象为原生 Python 对象
+    #  递归转换所有 OmegaConf 对象为原生 Python 对象
     import dataclasses
     for field in dataclasses.fields(policy_cfg):
         value = getattr(policy_cfg, field.name)
@@ -364,7 +364,11 @@ def main(cfg: DictConfig):
 
     # 获取训练集和验证集的episode列表
     splits_info = dataset_metadata.info.get("splits", {})
+<<<<<<< HEAD
     print(f"📊 数据集splits信息: {splits_info}")
+=======
+    print(f" 数据集splits信息: {splits_info}")
+>>>>>>> 6b8fff230a577e8e96884a8bf6a7047319ee4a25
     
     train_episodes = get_episodes_from_split(dataset_metadata, "train")
     val_episodes = get_episodes_from_split(dataset_metadata, "val")
