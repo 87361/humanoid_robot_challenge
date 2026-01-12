@@ -220,6 +220,9 @@ third_party/lerobot/tests/artifacts/
 
 # --- 机器人挑战赛/模型训练 专项补充 ---
 
+#忽略测试代码
+test_*.py
+
 # 忽略所有模型权重文件 (通常很大，且不应存入 Git)
 *.pth
 *.pt
