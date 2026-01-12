@@ -37,15 +37,9 @@ class CustomLeRobotDataset(LeRobotDataset):
         
         # 打印加载的episodes信息（用于确认切分是否正确）
         if episodes is not None:
-<<<<<<< HEAD
             print(f"📦 数据集加载: {len(episodes)} episodes (episode {episodes[0]} 到 {episodes[-1]})")
         else:
             print(f"📦 数据集加载: 所有episodes (共 {self.meta.total_episodes} 个)")
-=======
-            print(f" 数据集加载: {len(episodes)} episodes (episode {episodes[0]} 到 {episodes[-1]})")
-        else:
-            print(f" 数据集加载: 所有episodes (共 {self.meta.total_episodes} 个)")
->>>>>>> 6b8fff230a577e8e96884a8bf6a7047319ee4a25
         
         # 创建全局episode索引到相对索引的映射（用于部分episodes加载）
         # 当使用部分episodes时，episode_data_index是基于相对索引构建的（0, 1, 2, ...）

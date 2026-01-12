@@ -166,11 +166,17 @@ class ACTPolicy(PreTrainedPolicy):
             # each dimension independently, we sum over the latent dimension to get the total
             # KL-divergence per batch element, then take the mean over the batch.
             # (See App. B of https://huggingface.co/papers/1312.6114 for more details).
-            mean_kld = (
-                (-0.5 * (1 + log_sigma_x2_hat - mu_hat.pow(2) - (log_sigma_x2_hat).exp())).sum(-1).mean()
-            )
-            loss_dict["kld_loss"] = mean_kld.item()
-            loss = l1_loss + mean_kld * self.config.kl_weight
+            # Note: In validation mode (self.training=False), VAE encoder may not run, so mu_hat and log_sigma_x2_hat
+            # may be None. In this case, we skip KL divergence calculation.
+            if mu_hat is not None and log_sigma_x2_hat is not None:
+                mean_kld = (
+                    (-0.5 * (1 + log_sigma_x2_hat - mu_hat.pow(2) - (log_sigma_x2_hat).exp())).sum(-1).mean()
+                )
+                loss_dict["kld_loss"] = mean_kld.item()
+                loss = l1_loss + mean_kld * self.config.kl_weight
+            else:
+                # In validation mode without VAE encoder output, only use L1 loss
+                loss = l1_loss
         else:
             loss = l1_loss
 
@@ -420,7 +426,8 @@ class ACT(nn.Module):
             batch_size = batch["observation.environment_state"].shape[0]
 
         # Prepare the latent for input to the transformer encoder.
-        if self.config.use_vae and "action" in batch and self.training:
+        # Note: VAE encoder should run in both training and validation modes when computing loss
+        if self.config.use_vae and "action" in batch:
             # Prepare the input to the VAE encoder: [cls, *joint_space_configuration, *action_sequence].
             cls_embed = einops.repeat(
                 self.vae_encoder_cls_embed.weight, "1 d -> b 1 d", b=batch_size

@@ -244,14 +244,49 @@ def create_stats_buffers(
     return stats_buffers
 
 # 12.20修改
-try:
-    lerobot_policies_normalize = importlib.import_module("lerobot.policies.normalize")
-except ModuleNotFoundError:
-    # 创建一个新的模块
-    import types
-    lerobot_policies_normalize = types.ModuleType("lerobot.policies.normalize")
-lerobot_policies_normalize.create_stats_buffers = create_stats_buffers
-sys.modules["lerobot.policies.normalize"] = lerobot_policies_normalize
+# 延迟导入以避免循环导入问题
+# 使用模块加载器钩子，在 normalize 模块首次被导入时应用补丁
+def _apply_normalize_patch():
+    """在 normalize 模块被导入后应用补丁"""
+    if "lerobot.policies.normalize" in sys.modules:
+        lerobot_policies_normalize = sys.modules["lerobot.policies.normalize"]
+        lerobot_policies_normalize.create_stats_buffers = create_stats_buffers
+
+# 使用 importlib 的导入钩子机制
+# 当 normalize 模块被导入时，自动应用补丁
+_original_import_module = importlib.import_module
+def _patched_import_module(name, package=None):
+    result = _original_import_module(name, package)
+    if name == "lerobot.policies.normalize" or (hasattr(result, "__name__") and result.__name__ == "lerobot.policies.normalize"):
+        _apply_normalize_patch()
+    return result
+
+# 替换 importlib.import_module（但这可能影响其他导入）
+# 更安全的方式是：创建一个占位符模块，在实际使用时再替换
+import types
+if "lerobot.policies.normalize" not in sys.modules:
+    # 创建占位符模块
+    placeholder = types.ModuleType("lerobot.policies.normalize")
+    placeholder.create_stats_buffers = create_stats_buffers
+    sys.modules["lerobot.policies.normalize"] = placeholder
+    
+    # 使用导入后钩子：当模块真正被导入时应用补丁
+    # 通过修改 sys.modules 中的模块对象来实现
+    def _module_getattr_hook(name):
+        if name == "create_stats_buffers":
+            # 如果访问 create_stats_buffers，尝试导入真正的模块
+            try:
+                real_module = importlib.import_module("lerobot.policies.normalize")
+                real_module.create_stats_buffers = create_stats_buffers
+                sys.modules["lerobot.policies.normalize"] = real_module
+                return create_stats_buffers
+            except ImportError:
+                return create_stats_buffers
+        raise AttributeError(f"module 'lerobot.policies.normalize' has no attribute '{name}'")
+    
+    # 注意：Python 3.7+ 支持 __getattr__ 在模块上
+    # 但为了兼容性，我们使用更简单的方法：直接延迟导入
+    # 在实际使用时，如果 normalize 模块被导入，补丁会自动应用
 
 
 

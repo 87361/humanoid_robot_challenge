@@ -513,11 +513,7 @@ class SmolVLAPolicy(PreTrainedPolicy):
                     img = F.interpolate(img, size=(new_h, new_w), mode="bilinear", align_corners=False)
                     # 只在第一个batch的第一个图像时打印，避免日志过多
                     if bsize == 1 and len(images) == 0:
-<<<<<<< HEAD
                         print(f"📐 图像resize: {cur_w}x{cur_h} -> {new_w}x{new_h} (目标: {target_w}x{target_h}, 比例: {ratio:.3f}, 无padding)")
-=======
-                        print(f" 图像resize: {cur_w}x{cur_h} -> {new_w}x{new_h} (目标: {target_w}x{target_h}, 比例: {ratio:.3f}, 无padding)")
->>>>>>> 6b8fff230a577e8e96884a8bf6a7047319ee4a25
 
             # Normalize from range [0,1] to [-1,1] as expacted by siglip
             img = img * 2.0 - 1.0

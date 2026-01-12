@@ -232,10 +232,13 @@ test_*.py
 
 # 忽略数据集目录 (这些应该手动在服务器间同步，不走 Git)
 # 如果你的数据文件夹叫 kuavo_data_challenge 或 data
+# 注意：排除 configs/data/ 配置文件夹，它应该被 Git 跟踪
 data/
+!configs/data/
 Task3_1-200_trans/
 Task3_1-600_trans/
-
+task1/
+task1_trans/
 # 忽略 Hydra/训练框架产生的运行记录
 # 你的 log 报错信息里提到了 overrides，说明可能用了 Hydra
 .hydra/

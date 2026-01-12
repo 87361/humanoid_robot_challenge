@@ -20,11 +20,15 @@ from lerobot.datasets.lerobot_dataset import LeRobotDatasetMetadata, LeRobotData
 from lerobot.datasets.utils import dataset_to_policy_features
 from lerobot.utils.random_utils import set_seed
 
-from kuavo_train.wrapper.policy.diffusion.DiffusionPolicyWrapper import CustomDiffusionPolicyWrapper
+# 延迟导入以避免循环导入问题
+# 先导入基础模块，再导入策略包装器
 from kuavo_train.wrapper.dataset.LeRobotDatasetWrapper import CustomLeRobotDataset
 from kuavo_train.utils.augmenter import crop_image, resize_image, DeterministicAugmenterColor
 from kuavo_train.utils.utils import save_rng_state, load_rng_state
+
+# 策略导入放在后面，避免触发 policies.__init__ 的循环导入
 from lerobot.policies.act.modeling_act import ACTPolicy
+from kuavo_train.wrapper.policy.diffusion.DiffusionPolicyWrapper import CustomDiffusionPolicyWrapper
 from diffusers.optimization import get_scheduler
 from utils.transforms import ImageTransforms, ImageTransformsConfig, ImageTransformConfig
 
@@ -364,11 +368,7 @@ def main(cfg: DictConfig):
 
     # 获取训练集和验证集的episode列表
     splits_info = dataset_metadata.info.get("splits", {})
-<<<<<<< HEAD
     print(f"📊 数据集splits信息: {splits_info}")
-=======
-    print(f" 数据集splits信息: {splits_info}")
->>>>>>> 6b8fff230a577e8e96884a8bf6a7047319ee4a25
     
     train_episodes = get_episodes_from_split(dataset_metadata, "train")
     val_episodes = get_episodes_from_split(dataset_metadata, "val")
