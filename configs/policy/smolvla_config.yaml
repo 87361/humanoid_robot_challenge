@@ -111,10 +111,11 @@ policy:
     max_action_dim: 32  # 最大动作维度，较短的动作向量会被填充
     
     # Image preprocessing（图像预处理，在SmolVLA模型内部自动处理）
-    # 将图像保持纵横比resize到指定大小，不足部分padding填充
-    # 这个参数会自动传递给SmolVLA，训练框架无需额外处理
-    # 详细说明见：SMOLVLA_图像处理说明.md
-    resize_imgs_with_padding: [512, 512]  # 默认512x512，推荐保持不变
+    # 将图像保持纵横比resize到指定大小
+    # 如果目标尺寸是正方形，会padding到固定尺寸
+    # 如果目标尺寸是非正方形，只resize不padding（vision_model支持非正方形输入）
+    # 使用 [640, 480] 可以保持原始分辨率，减少信息丢失，提高定位精度
+    resize_imgs_with_padding: [640, 480]  # 非正方形输入，保持4:3比例，无padding
     
     # Empty cameras (for multi-camera setup)
     empty_cameras: 0  # 空相机数量，用于多相机设置时补齐

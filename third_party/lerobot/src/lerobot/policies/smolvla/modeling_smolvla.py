@@ -492,14 +492,31 @@ class SmolVLAPolicy(PreTrainedPolicy):
         # Preprocess image features present in the batch
         for key in present_img_keys:
             img = batch[key][:, -1, :, :, :] if batch[key].ndim == 5 else batch[key]
+            bsize = img.shape[0]
+            device = img.device
+            
             if self.config.resize_imgs_with_padding is not None:
-                img = resize_with_pad(img, *self.config.resize_imgs_with_padding, pad_value=0)
+                target_w, target_h = self.config.resize_imgs_with_padding
+                
+                # 如果目标尺寸是正方形，使用原来的padding逻辑
+                if target_w == target_h:
+                    img = resize_with_pad(img, target_w, target_h, pad_value=0)
+                else:
+                    # 非正方形输入：只resize保持纵横比，不padding
+                    # Vision Model支持非正方形输入，所以不需要padding到固定尺寸
+                    # resize_imgs_with_padding格式: [width, height]
+                    # img形状: (B, C, H, W)
+                    cur_h, cur_w = img.shape[2], img.shape[3]  # PyTorch格式: (H, W)
+                    ratio = min(target_w / cur_w, target_h / cur_h)
+                    new_w = int(cur_w * ratio)
+                    new_h = int(cur_h * ratio)
+                    img = F.interpolate(img, size=(new_h, new_w), mode="bilinear", align_corners=False)
+                    # 只在第一个batch的第一个图像时打印，避免日志过多
+                    if bsize == 1 and len(images) == 0:
+                        print(f"📐 图像resize: {cur_w}x{cur_h} -> {new_w}x{new_h} (目标: {target_w}x{target_h}, 比例: {ratio:.3f}, 无padding)")
 
             # Normalize from range [0,1] to [-1,1] as expacted by siglip
             img = img * 2.0 - 1.0
-
-            bsize = img.shape[0]
-            device = img.device
             if f"{key}_padding_mask" in batch:
                 mask = batch[f"{key}_padding_mask"].bool()
             else:

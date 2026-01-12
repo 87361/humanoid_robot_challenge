@@ -363,6 +363,9 @@ def main(cfg: DictConfig):
     override_task_desc = OmegaConf.select(cfg, "training.override_task_description", default=None)
 
     # 获取训练集和验证集的episode列表
+    splits_info = dataset_metadata.info.get("splits", {})
+    print(f"📊 数据集splits信息: {splits_info}")
+    
     train_episodes = get_episodes_from_split(dataset_metadata, "train")
     val_episodes = get_episodes_from_split(dataset_metadata, "val")
 
@@ -370,6 +373,8 @@ def main(cfg: DictConfig):
     if train_episodes is None:
         print("⚠️  未找到训练集split，使用所有episodes作为训练集")
         train_episodes = None  # None表示使用所有episodes
+    else:
+        print(f"✅ 找到训练集split: {len(train_episodes)} episodes (episode {train_episodes[0]} 到 {train_episodes[-1]})")
 
     # 创建训练集
     train_dataset = CustomLeRobotDataset(
